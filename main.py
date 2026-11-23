@@ -4,6 +4,7 @@ import collections
 import csv
 
 from documentcloud.addon import AddOn
+from documentcloud.constants import BULK_LIMIT
 from documentcloud.exceptions import DoesNotExistError
 
 from tags import TYPE_KEY, DocType, Status, as_email_policy, resolve
@@ -23,6 +24,7 @@ class TagManager(AddOn):
 
         self.set_message("Checking tags…")
         counts = collections.Counter()
+        pending = []
         with open(REPORT, "w+", newline="") as report:
             writer = csv.writer(report)
             writer.writerow(
@@ -34,7 +36,10 @@ class TagManager(AddOn):
                     result = as_email_policy(result, page_text(doc))
                 counts[result.status] += 1
                 if result.changes and apply:
-                    self.set_type(doc.id, result.new)
+                    pending.append(with_type(doc, result.new))
+                    if len(pending) == BULK_LIMIT:
+                        self.update_documents(pending)
+                        pending = []
                 writer.writerow(
                     [
                         doc.id,
@@ -46,6 +51,8 @@ class TagManager(AddOn):
                         result.reason,
                     ]
                 )
+            if pending:
+                self.update_documents(pending)
             self.upload_file(report)
 
         summary = ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
@@ -55,11 +62,18 @@ class TagManager(AddOn):
         verb = "Updated" if apply else "Would update"
         self.set_message(f"{verb} {changed} documents ({summary}). See {REPORT}.")
 
-    def set_type(self, doc_id, value):
-        """Replace only the `Type` key, leaving the document's other data untouched."""
-        self.client.put(
-            f"documents/{doc_id}/data/{TYPE_KEY}/", json={"values": [value]}
-        )
+    def update_documents(self, updates):
+        """Write up to `BULK_LIMIT` documents' data in one request."""
+        self.client.patch("documents/", json=updates)
+
+
+def with_type(doc, value):
+    """A bulk-update entry giving `doc` a new `Type` and keeping its other keys.
+
+    The API replaces a document's whole `data` on update, so any edit made to
+    the document after it was fetched is overwritten.
+    """
+    return {"id": doc.id, "data": {**doc.data, TYPE_KEY: [value]}}
 
 
 def page_text(doc):
