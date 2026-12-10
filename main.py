@@ -7,7 +7,14 @@ from documentcloud.addon import AddOn
 from documentcloud.constants import BULK_LIMIT
 from documentcloud.exceptions import DoesNotExistError
 
-from tags import TYPE_KEY, DocType, Status, as_email_policy, resolve
+from tags import (
+    TYPE_KEY,
+    DocType,
+    as_email_policy,
+    drop_type,
+    has_no_pages,
+    resolve,
+)
 
 REPORT = "tag-report.csv"
 
@@ -24,6 +31,7 @@ class TagManager(AddOn):
 
         self.set_message("Checking tags…")
         counts = collections.Counter()
+        changed = 0
         pending = []
         with open(REPORT, "w+", newline="") as report:
             writer = csv.writer(report)
@@ -31,10 +39,14 @@ class TagManager(AddOn):
                 ["id", "title", "url", "status", "current Type", "new Type", "note"]
             )
             for doc in self.get_documents():
-                result = resolve(doc.data, default)
+                if has_no_pages(doc.status, doc.page_count):
+                    result = drop_type(doc.data)
+                else:
+                    result = resolve(doc.data, default)
                 if find_email and result.new == DocType.SCHEDULE:
                     result = as_email_policy(result, page_text(doc))
                 counts[result.status] += 1
+                changed += result.changes
                 if result.changes and apply:
                     pending.append(with_type(doc, result.new))
                     if len(pending) == BULK_LIMIT:
@@ -56,9 +68,6 @@ class TagManager(AddOn):
             self.upload_file(report)
 
         summary = ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
-        changed = sum(
-            n for s, n in counts.items() if s not in (Status.OK, Status.UNRESOLVED)
-        )
         verb = "Updated" if apply else "Would update"
         self.set_message(f"{verb} {changed} documents ({summary}). See {REPORT}.")
 
@@ -68,12 +77,15 @@ class TagManager(AddOn):
 
 
 def with_type(doc, value):
-    """A bulk-update entry giving `doc` a new `Type` and keeping its other keys.
+    """A bulk-update entry giving `doc` a new `Type`, or none if `value` is None, keeping its other keys.
 
     The API replaces a document's whole `data` on update, so any edit made to
     the document after it was fetched is overwritten.
     """
-    return {"id": doc.id, "data": {**doc.data, TYPE_KEY: [value]}}
+    data = {k: v for k, v in doc.data.items() if k != TYPE_KEY}
+    if value is not None:
+        data[TYPE_KEY] = [value]
+    return {"id": doc.id, "data": data}
 
 
 def page_text(doc):

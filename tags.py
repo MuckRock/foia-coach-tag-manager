@@ -42,6 +42,7 @@ class Status(StrEnum):
     FROM_HINT = "from hint"
     DEFAULTED = "defaulted"
     EMAIL = "email policy"
+    NO_PAGES = "no pages"
     UNRESOLVED = "unresolved"
 
 
@@ -65,6 +66,8 @@ class Resolution:
 
     @property
     def changes(self):
+        if self.status == Status.NO_PAGES:
+            return bool(self.current)
         return self.new is not None and self.current != [self.new]
 
 
@@ -115,6 +118,17 @@ def resolve(data, default=None):
     if default:
         return Resolution(Status.DEFAULTED, current, default)
     return Resolution(Status.UNRESOLVED, current, reason="no Type")
+
+
+def has_no_pages(status, page_count):
+    """Did the document finish processing without any pages, as after a failed upload?"""
+    return page_count == 0 and status != "pending"
+
+
+def drop_type(data):
+    """A resolution that removes `Type`, so the importer skips a document with no pages."""
+    current = list((data or {}).get(TYPE_KEY) or [])
+    return Resolution(Status.NO_PAGES, current, reason="document has no pages")
 
 
 def is_email_policy(text):

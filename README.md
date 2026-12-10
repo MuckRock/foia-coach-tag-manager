@@ -23,9 +23,11 @@ For each document it does one of:
 | `from hint`  | No `Type`, but `_tag` or `Tags` values all map to one standard value.                        |
 | `defaulted`  | No `Type`, `_tag` or `Tags`, and you set **Type for untagged documents**.                   |
 | `email policy` | A retention schedule whose text reads as an email retention policy. Needs **Find email retention policies**. |
+| `no pages`   | The document has no pages, usually from a failed upload. Its `Type` is removed so the importer skips it. |
 | `unresolved` | An unknown value, or values that disagree. Reported, never guessed. Fix these by hand.      |
 
-Only the `Type` key is written. Other keys are left alone.
+Only the `Type` key is written. Other keys are left alone. Once a document with no pages is
+re-uploaded, run the Add-On on it again, or tag it by hand, to give it a `Type`.
 
 **Find email retention policies** reads each schedule's text and retags it
 `Email Retention Policy` if it reads as one: no "Retention Schedule" or "Records Management
